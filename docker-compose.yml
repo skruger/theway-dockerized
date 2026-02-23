@@ -1,22 +1,29 @@
 
 services:
   web:
-    image: "${BUILDZION_IMAGE:-ghcr.io/buildzion/cumorah}:${BUILDZION_TAG:-main}"
+    image: "${THEWAY_IMAGE:-ghcr.io/skruger/theway}:${THEWAY_TAG:-main}"
     hostname: web
     environment:
       PYTHONPATH: "/host/python"
       DOCKER_TEMPLATE_DIR: "/host/templates"
       DOCKER_MEDIA_ROOT: "/host/media"
-      DJANGO_SETTINGS_MODULE: "${DJANGO_SETTINGS_MODULE:-buildzioncfg.settings}"
+      DJANGO_SETTINGS_MODULE: "${DJANGO_SETTINGS_MODULE:-theway_config.settings}"
       SECRET_KEY: "${DJANGO_SECRET_KEY:-YouReallyNeedToSetThisForSecurityReasons}"
       PYTHONUNBUFFERED: "1"
-      DATABASE_URL: "${DATABASE_URL:-postgres://buildzion:buildzion@postgres/buildzion}"
-      BUILDZION_ERROR_HANDLING: "${BUILDZION_ERROR_HANDLING:-DEBUG}"
+      DATABASE_URL: "${DATABASE_URL:-postgres://theway:theway@postgres/theway}"
+      THEWAY_ERROR_HANDLING: "${THEWAY_ERROR_HANDLING:-DEBUG}"
+      EMAIL_HOST: "${EMAIL_HOST}"
+      EMAIL_USERNAME: "${EMAIL_USERNAME}"
+      EMAIL_PASSWORD: "${EMAIL_PASSWORD}"
+      EMAIL_FROM_ADDRESS: "${EMAIL_FROM_ADDRESS}"
+      EMAIL_PORT: "${EMAIL_PORT}"
+    ports:
+        - "${WEB_LISTEN_PORT:-8000}:8000"
     volumes:
-      - ./dockerdata/python:/host/python
-      - ./dockerdata/templates:/host/templates
-      - ./dockerdata/media:/host/media
-      - ./email_backend:/host/email_backend
+      - ./${CONFIG_DIR:-dockerdata}/python:/host/python
+      - ./${CONFIG_DIR:-dockerdata}/templates:/host/templates
+      - ./${CONFIG_DIR:-dockerdata}/media:/host/media
+      - ./${CONFIG_DIR:-dockerdata}/email_backend:/host/email_backend
     labels:
       - "traefik.enable=true"
       - "traefik.http.routers.web.rule=Host(`${SITE_HOSTNAME}`)"
@@ -24,30 +31,34 @@ services:
       - "traefik.http.routers.web.entrypoints=websecure"
       - "traefik.http.routers.web.tls.certresolver=myresolver"
 #      - "traefik.http.middlewares.testheader.headers.sslProxyHeaders=true"
-    depends_on:
-      - postgres
+#    depends_on:
+#      - postgres
 
   postgres:
     image: postgres:16-bookworm
     environment:
-      POSTGRES_DB: ${POSTGRES_DB:-buildzion}
-      POSTGRES_USER: ${POSTGRES_USER:-buildzion}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-buildzion}
+      POSTGRES_DB: ${POSTGRES_DB:-theway}
+      POSTGRES_USER: ${POSTGRES_USER:-theway}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-theway}
     volumes:
-      - ./dockerdata/postgres:/var/lib/postgresql/data
+      - ./${CONFIG_DIR:-dockerdata}/postgres:/var/lib/postgresql/data
+    profiles:
+      - full
 
   nginx:
     image: nginx:1.27-bookworm
     hostname: nginx
     volumes:
-      - ./dockerdata/media:/usr/share/nginx/html/media
-      - ./config/nginx-conf.d:/etc/nginx/conf.d
+      - ./${CONFIG_DIR:-dockerdata}/media:/usr/share/nginx/html/media
+      - ./${CONFIG_DIR:-dockerdata}/nginx-conf.d:/etc/nginx/conf.d
     labels:
       - "traefik.enable=true"
       - "traefik.http.routers.nginx.rule=Host(`${SITE_HOSTNAME}`) && PathPrefix(`/media/`)"
       - "traefik.http.routers.nginx.priority=50"
       - "traefik.http.routers.nginx.entrypoints=websecure"
       - "traefik.http.routers.nginx.tls.certresolver=myresolver"
+    profiles:
+      - full
 
   proxy:
     image: traefik:v3.2
@@ -71,8 +82,10 @@ services:
       - "${HTTP_LISTEN_PORT:-80}:80"
       - "${HTTPS_LISTEN_PORT:-443}:443"
     volumes:
-      - ./dockerdata/letsencrypt:/letsencrypt
+      - ./${CONFIG_DIR:-dockerdata}/letsencrypt:/letsencrypt
       - "/var/run/docker.sock:/var/run/docker.sock:ro"
     depends_on:
       - web
       - nginx
+    profiles:
+      - full
